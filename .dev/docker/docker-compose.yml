@@ -1,0 +1,21 @@
+services:
+  ha:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: ${COMPOSE_PROJECT_NAME}
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./home-assistant/config:/config
+      - ./home-assistant/media:/media
+    environment:
+      - TZ=Europe/Prague
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - .env
+    privileged: true
+    # devices:
+    #   - /dev/ttyUSB0:/dev/ttyUSB0  # Example device, adjust as needed
+    # ports:
+    #   - "8123:8123"
+    # depends_on:
+    #   - mqtt

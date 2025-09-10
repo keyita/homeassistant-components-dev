@@ -1,0 +1,5 @@
+.env
+home-assistant/config/*
+!home-assistant/config
+.home-assistant/media/*
+!home-assistant/media
