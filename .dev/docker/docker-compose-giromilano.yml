@@ -1,0 +1,4 @@
+services:
+  ha:
+    volumes:
+      - ../../src/giromilano/custom_components/giromilano:/config/custom_components/giromilano
