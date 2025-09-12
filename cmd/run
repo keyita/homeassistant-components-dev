@@ -17,9 +17,11 @@ cd .dev/docker || exit
 echo "Run docker-compose"
 docker-compose config -q > /dev/null 2>&1
 if [ $? -eq 0 ]; then
+  docker-compose $COMPOSE pull
   docker-compose $COMPOSE build
   docker-compose $COMPOSE up -d
 else
+  docker compose $COMPOSE pull
   docker compose $COMPOSE build
   docker compose $COMPOSE up -d
 fi

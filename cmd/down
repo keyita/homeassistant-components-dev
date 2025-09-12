@@ -1,0 +1,10 @@
+#!/bin/bash
+
+if [ ! -f .dev/docker/.env ]; then
+  echo "Creating .dev/docker/.env file from .dev/docker/.env.dist"
+  cp .dev/docker/.env.dist .dev/docker/.env
+fi
+
+CONTAINER=$(cmd/container-name);
+echo "Stopping container: $CONTAINER"
+docker stop $(docker ps -a | grep "$CONTAINER" | cut -d' ' -f1)

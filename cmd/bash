@@ -1,0 +1,4 @@
+#!/bin/bash
+CONTAINER=$(cmd/container-name)
+CONTAINER_NAME="$CONTAINER"
+docker exec -it --user $(id -u):$(id -g) $CONTAINER_NAME bash
