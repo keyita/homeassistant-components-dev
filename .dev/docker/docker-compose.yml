@@ -5,6 +5,7 @@ services:
     volumes:
       - /etc/localtime:/etc/localtime:ro
       - ./home-assistant/config:/config
+      - ./home-assistant/configuration.yaml:/config/configuration.yaml
       - ./home-assistant/media:/media
     environment:
       - TZ=Europe/Prague
