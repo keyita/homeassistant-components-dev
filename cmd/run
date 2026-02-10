@@ -1,27 +1,31 @@
 #!/bin/bash
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$script_dir/common"
 
-if [ ! -f .dev/docker/.env ]; then
-  echo "Creating .dev/docker/.env file from .dev/docker/.env.dist"
-  cp .dev/docker/.env.dist .dev/docker/.env
-fi
+detect_daemon
+echo "Using $DETECTED_DAEMON as container daemon"
 
-CONTAINER=$(cmd/container-name);
-echo "Stopping container: $CONTAINER"
-docker stop $(docker ps -a | grep "$CONTAINER" | cut -d' ' -f1)
+ensure_env_file
+
+CONTAINER=$(cmd/container-name)
+stop_container "$CONTAINER"
+remove_container "$CONTAINER"
 
 COMPOSE="-f docker-compose.yml"
 COMPOSE="${COMPOSE} -f docker-compose-giromilano.yml"
 
 cd .dev/docker || exit
 
-echo "Run docker-compose"
-docker-compose config -q > /dev/null 2>&1
+echo "Running $COMPOSE_CMD"
+echo "Validating compose configuration..."
+$COMPOSE_CMD config > /dev/null 2>&1
 if [ $? -eq 0 ]; then
-  docker-compose $COMPOSE pull
-  docker-compose $COMPOSE build
-  docker-compose $COMPOSE up -d
+  $COMPOSE_CMD $COMPOSE pull
+  $COMPOSE_CMD $COMPOSE build
+  $COMPOSE_CMD $COMPOSE up -d
 else
-  docker compose $COMPOSE pull
-  docker compose $COMPOSE build
-  docker compose $COMPOSE up -d
+  echo "Error: Failed to validate compose configuration"
+  echo "Detailed error output:"
+  $COMPOSE_CMD config
+  exit 1
 fi
