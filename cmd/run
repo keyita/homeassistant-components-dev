@@ -11,6 +11,7 @@ docker stop $(docker ps -a | grep "$CONTAINER" | cut -d' ' -f1)
 
 COMPOSE="-f docker-compose.yml"
 COMPOSE="${COMPOSE} -f docker-compose-giromilano.yml"
+COMPOSE="${COMPOSE} -f docker-compose-my-other-component.yml"
 
 cd .dev/docker || exit
 

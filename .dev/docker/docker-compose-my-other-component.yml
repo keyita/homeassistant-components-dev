@@ -1,0 +1,6 @@
+services:
+  ha:
+    volumes:
+      - ../../src/my-other-component/custom_components/my-other-component:/config/custom_components/my-other-component
+      - ../../src/my-other-component/www/community/my-other-component-card:/config/www/community/my-other-component-card
+      - ../../src/my-other-component/blueprints/automation/my-other-component:/config/blueprints/automation/my-other-component

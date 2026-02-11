@@ -9,14 +9,9 @@ services:
       - ./home-assistant/media:/media
     environment:
       - TZ=Europe/Prague
-    restart: unless-stopped
     network_mode: host
     env_file:
       - .env
     privileged: true
     # devices:
     #   - /dev/ttyUSB0:/dev/ttyUSB0  # Example device, adjust as needed
-    # ports:
-    #   - "8123:8123"
-    # depends_on:
-    #   - mqtt
