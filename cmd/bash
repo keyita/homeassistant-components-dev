@@ -1,4 +1,7 @@
 #!/bin/bash
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$script_dir/common"
+
+detect_daemon
 CONTAINER=$(cmd/container-name)
-CONTAINER_NAME="$CONTAINER"
-docker exec -it --user $(id -u):$(id -g) $CONTAINER_NAME bash
+exec_in_container "$CONTAINER" bash
