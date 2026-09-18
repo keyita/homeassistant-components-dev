@@ -1,0 +1,106 @@
+lock:
+  generated_at: '2026-09-18T13:45:58+00:00'
+  generated_by: acds-engine@0.1.0.post1.dev208+g4f850d48c
+  resolver_version: 0.1.0.post1.dev208+g4f850d48c
+  version: 1
+manifest:
+  sha256: bcb05f07846c5d0747a8a808b24cef4e56636e4462b0462e38767ca71939fc7f
+  source: acds.yaml
+projections:
+  claude-cli:
+    acds:
+      files:
+      - artifactSha256: sha256:a521d3077f14b1dd1e89199f7e1566c7881428a06ca1f23053c8de2087c9f2f7
+        path: .claude/acds-metadata.json
+      - artifactSha256: sha256:292e0959c6ae0e62539277890d4e702c6ef9483bd62a168408570a7f8cebd948
+        path: .claude/settings.json
+      - artifactSha256: sha256:aeb0e4779e60d43fec635e4a9d7d8e62e8d15425e7890c82883a75ee9bacaab5
+        path: CLAUDE.md
+    steering.clean-code:
+      files:
+      - artifactSha256: sha256:952836f65e7c18c6b84cb235961e8f999598055c93db5af7e838e241b4ed8d36
+        path: .claude/rules/clean-code.md
+    steering.docs-at-commit:
+      files:
+      - artifactSha256: sha256:ff9c601636bd2ae8c7a300b5adc35ad19716eb6826e1556132e4c760a5b43359
+        path: .claude/rules/docs-at-commit.md
+    steering.git-hygiene:
+      files:
+      - artifactSha256: sha256:82b7cb800cd6e9d9908e54955c7257737c4d19b20b5d1dba4e8b4853b1311cda
+        path: .claude/rules/git-hygiene.md
+    steering.rtk-usage:
+      files:
+      - artifactSha256: sha256:65230a864975f222c5db6bafc98473787a335ec9430b87485b30c6e606a23a03
+        path: .claude/rules/rtk-usage.md
+recommendations:
+  declined: []
+  entries:
+  - catalog: acds
+    class: docs lookup
+    id: context7
+    ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+  - catalog: acds
+    class: graph/repo-map
+    id: kirograph
+    ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+  - catalog: acds
+    class: compression
+    id: rtk
+    ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+  - catalog: acds
+    class: symbol-server
+    id: serena
+    ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+  mode: inherit
+  path: .acds/recommendations.yaml
+  sha256: sha256:ede2dce1d65fe74d137d8e98f00989990d3eb2733617d9535522e0aa4844e4b2
+resolved:
+  acds.steering.adr:
+    catalog:
+      id: acds
+      ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+      repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/adr.md
+    resolvedSha256: sha256:3ec5afd9de95f7f5eec451478577665040599c6f764507c721cfc6b833ac2196
+    sourceSha256: sha256:3ec5afd9de95f7f5eec451478577665040599c6f764507c721cfc6b833ac2196
+    version: 1.0.1
+  acds.steering.clean-code:
+    catalog:
+      id: acds
+      ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+      repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/clean-code.md
+    resolvedSha256: sha256:397f018a5b5e09784bf6bd628cc0faf0f7a2c7d41bdd08036c3fb1bb05445d76
+    sourceSha256: sha256:397f018a5b5e09784bf6bd628cc0faf0f7a2c7d41bdd08036c3fb1bb05445d76
+    version: 1.0.1
+  acds.steering.docs-at-commit:
+    catalog:
+      id: acds
+      ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+      repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/docs-at-commit.md
+    resolvedSha256: sha256:6b05695036d76e6fab14833093a286a98ccb800b5d802e10dba6c71d100fab76
+    sourceSha256: sha256:6b05695036d76e6fab14833093a286a98ccb800b5d802e10dba6c71d100fab76
+    version: 1.0.0
+  acds.steering.git-hygiene:
+    catalog:
+      id: acds
+      ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+      repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/git-hygiene.md
+    resolvedSha256: sha256:3c3eb8d853c8a6a59bc57a22a8b74074aaad0a3d8a9dc42ebd0d8f0f82961bef
+    sourceSha256: sha256:3c3eb8d853c8a6a59bc57a22a8b74074aaad0a3d8a9dc42ebd0d8f0f82961bef
+    version: 1.0.0
+  acds.steering.rtk-usage:
+    catalog:
+      id: acds
+      ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+      repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/rtk-usage.md
+    resolvedSha256: sha256:7c6dd22f4adc8a6494d81ef3453e69fed1de20045e894d63e6a938ad03cd7c2d
+    sourceSha256: sha256:7c6dd22f4adc8a6494d81ef3453e69fed1de20045e894d63e6a938ad03cd7c2d
+    version: 1.0.0
+runtimes:
+- claude-cli
+sessionHooks: []
+warnings: []

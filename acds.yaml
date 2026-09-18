@@ -1,0 +1,32 @@
+spec_version: '>=0.1'
+
+project:
+  name: homeassistant-components-dev
+
+catalogs:
+  - id: acds
+    source: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+
+# Hand-authored variant of the bootstrap proposal: the 12-agent squad was
+# declined; only the five steering artifacts were accepted. Empty mappings
+# kept explicit so the intent is visible in the file itself.
+agents: {}
+workflows: {}
+
+# No entry_agent: it must name a local agents entry (RFC-004/entry-agent)
+# and none exist in this manifest.
+
+# The bootstrap listed these five under steering.optional, but in this engine
+# build only `required` seeds the resolve queue (optional is inert unless an
+# agent composes them — resolver.py Step 3). With zero agents, optional would
+# resolve nothing, so they are declared required to actually take effect.
+steering:
+  required:
+    - acds.steering.adr
+    - acds.steering.clean-code
+    - acds.steering.docs-at-commit
+    - acds.steering.git-hygiene
+    - acds.steering.rtk-usage
+
+runtimes:
+  - claude-cli
