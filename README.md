@@ -5,8 +5,8 @@ component repo brings up a real, interactive Home Assistant **at the exact
 version production runs**, with that component mounted.
 
 ```bash
-cd ~/Projects/my-components/giromilano
-ha-local up --wait          # real HA 2026.8.1, UI on http://localhost:8123
+cd ~/Projects/<your_wonderful_custom_component>
+ha-local up --wait          # real HA, UI on http://localhost:8123
 ```
 
 ## Why this exists
@@ -34,13 +34,17 @@ mounted at once for the edge cases that need them.
 ## Install
 
 ```bash
-ln -s ~/Projects/my-components/homeassistant-components-dev/ha-local \
-      ~/.local/bin/ha-local
+./install.sh
 ```
 
-Make sure `~/.local/bin` is on `PATH`. The symlink is the supported install: it
-is what lets skills resolve `ha-local` from anywhere with `command -v`, rather
-than hardcoding a sibling directory that breaks the moment the repo is renamed.
+That symlinks `ha-local` into `~/.local/bin` (the equivalent of
+`ln -s "$(pwd)/ha-local" ~/.local/bin/ha-local`), warns if `~/.local/bin` is not
+on `PATH`, and is idempotent. It refuses to clobber a `~/.local/bin/ha-local`
+that is not this repo's link unless given `--force`.
+
+The symlink is the supported install: it is what lets skills resolve `ha-local`
+from anywhere with `command -v`, rather than hardcoding a sibling directory
+that breaks the moment the repo is renamed.
 
 No other dependency — `docker compose` (v2+) or `podman compose`, both of which
 are already installed anywhere `ha-config` runs.
@@ -48,7 +52,7 @@ are already installed anywhere `ha-config` runs.
 ## Quickstart
 
 ```bash
-cd ~/Projects/my-components/<component>
+cd ~/Projects/<your_wonderful_custom_component>
 ha-local up --wait      # first boot: ~1-2 min (image pull + HA init)
 ha-local url            # http://localhost:8123
 ```
@@ -165,7 +169,7 @@ extra_mounts:
 ```
 
 Copy `hadev.yaml.example` to start. The natural home for the multi-component case
-is `~/Projects/my-components/hadev.yaml` — the parent of every
+is `~/Projects/<your_wonderful_custom_components_parent_folder>/hadev.yaml` — the parent of every
 checkout, so the file belongs to the workspace rather than to any one repo.
 
 ### HA version resolution
