@@ -28,5 +28,16 @@ steering:
     - acds.steering.git-hygiene
     - acds.steering.rtk-usage
 
+# Recommendations decisions (RFC-004 §recommendations / RFC-016): mode inherit
+# projects every consumed-catalog menu entry minus these declines. rtk's
+# steering is already resolved above (packet's member was pre-existing);
+# context7's skill has no carrier in a zero-agent manifest, so accepting it
+# here records the decision without materializing an install — the rule and
+# skill live user-global (~/.claude/rules/context7.md), not per-project.
+recommendations:
+  decline:
+    - kirograph
+    - serena
+
 runtimes:
   - claude-cli

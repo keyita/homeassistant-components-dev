@@ -1,16 +1,16 @@
 lock:
-  generated_at: '2026-09-18T13:45:58+00:00'
+  generated_at: '2026-09-18T23:10:11+00:00'
   generated_by: acds-engine@0.1.0.post1.dev208+g4f850d48c
   resolver_version: 0.1.0.post1.dev208+g4f850d48c
   version: 1
 manifest:
-  sha256: bcb05f07846c5d0747a8a808b24cef4e56636e4462b0462e38767ca71939fc7f
+  sha256: b4f04f0dc65c667ae3f7e9e52a216a1664fa0075d9a39bfe975b5bd5794a899f
   source: acds.yaml
 projections:
   claude-cli:
     acds:
       files:
-      - artifactSha256: sha256:a521d3077f14b1dd1e89199f7e1566c7881428a06ca1f23053c8de2087c9f2f7
+      - artifactSha256: sha256:be6f9f0d73686aa1ead6adb371c18489f4209359a74e7aca78e3f83c9af1c212
         path: .claude/acds-metadata.json
       - artifactSha256: sha256:292e0959c6ae0e62539277890d4e702c6ef9483bd62a168408570a7f8cebd948
         path: .claude/settings.json
@@ -33,27 +33,21 @@ projections:
       - artifactSha256: sha256:65230a864975f222c5db6bafc98473787a335ec9430b87485b30c6e606a23a03
         path: .claude/rules/rtk-usage.md
 recommendations:
-  declined: []
+  declined:
+  - kirograph
+  - serena
   entries:
   - catalog: acds
     class: docs lookup
     id: context7
     ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
   - catalog: acds
-    class: graph/repo-map
-    id: kirograph
-    ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
-  - catalog: acds
     class: compression
     id: rtk
     ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
-  - catalog: acds
-    class: symbol-server
-    id: serena
-    ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
   mode: inherit
   path: .acds/recommendations.yaml
-  sha256: sha256:ede2dce1d65fe74d137d8e98f00989990d3eb2733617d9535522e0aa4844e4b2
+  sha256: sha256:83bee0f9112714dd47b2bc6c2218a633a0b701d2aa06843fe21eb6f286b9165c
 resolved:
   acds.steering.adr:
     catalog:
