@@ -1,0 +1,11 @@
+# Local instance config (hadev.yaml.example is the tracked template).
+hadev.yaml
+.env
+
+# Scratch. State normally lives in $XDG_STATE_HOME/ha-local, but --state-dir
+# and a repo-local HA_LOCAL_STATE both land here.
+.work/
+
+# Serena's project-local cache, created on first activation here.
+.serena/
+

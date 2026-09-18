@@ -1,9 +1,0 @@
-
-# Loads default set of integrations. Do not remove.
-default_config:
-
-logger:
-  default: warning
-  logs:
-    custom_components.giromilano: debug
-    custom_components.my-other-component: debug

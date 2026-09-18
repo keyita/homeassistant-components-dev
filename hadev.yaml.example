@@ -1,0 +1,39 @@
+# Copy to hadev.yaml. Every key is optional — a repo with one component and a
+# reachable ha-config needs no config file at all.
+#
+# Found by walking up from the working directory; nearest wins, no merging.
+# CLI flags always override what is here.
+#
+# The natural home for the multi-component case is the parent of every checkout,
+# ~/Projects/my-components/hadev.yaml, so the file belongs to the workspace
+# rather than to any one component repo.
+
+# Home Assistant image tag. Default: prod's version, probed from a sibling
+# ha-config/.work/prod-version. There is no implicit `stable` fallback — write
+# `stable` here if you actually mean it.
+#ha_version: 2026.8.1
+
+# Host port. Default: sticky per instance, allocated from 8123-8199.
+#port: 8123
+
+# Passed to the container. Default: host timezone.
+#tz: Europe/Rome
+
+# Mount component directories read-only. Default true. Docker here is rootful,
+# so false means HA can write root-owned files into your working tree.
+#read_only: true
+
+# Instance name; also the state directory and compose project name.
+# Default: slug of the mounted domains.
+#name: giromilano
+
+# Component repos to mount. Default: inferred by walking up from the working
+# directory. Paths may be absolute, or relative to this file.
+#components:
+#  - ./giromilano
+#  - ./my-other-component
+
+# Passed through to the compose file verbatim. Absolute paths are checked for
+# existence before starting; relative paths resolve against the state directory.
+#extra_mounts:
+#  - ~/ha/themes:/config/themes:ro

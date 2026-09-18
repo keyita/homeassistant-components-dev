@@ -1,0 +1,978 @@
+#!/usr/bin/env bash
+# ha-local — run a custom component in a real Home Assistant, pinned to the
+# version production actually runs.
+#
+#   cd ~/Projects/my-components/giromilano && ha-local up --wait
+#
+# Why this exists: the unit-test harness boots an in-process HA with no HTTP
+# server, no config flow and no UI, while `hass` from a venv is whatever version
+# that venv happens to hold. Neither is the HA that prod runs, so neither can
+# catch version-related breakage. This mounts a component into a real container
+# of prod's exact version, publishes the UI, and persists the config so the
+# config flow is a one-time cost.
+#
+# The component directory is bind-mounted read-only and HA is left to start the
+# way the image intends (no `command:`), so an in-UI restart stays in-container.
+
+set -euo pipefail
+
+HA_LOCAL_VERSION="0.1.0"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+DEFAULT_STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/ha-local"
+PORT_RANGE_START=8123
+PORT_RANGE_END=8199
+READY_TIMEOUT=120
+READY_STRING='Home Assistant initialized'
+
+# The onboarded-identity subset of /config/.storage, and nothing else. A seed is
+# a throwaway nothing-credential baseline, so config entries, the entity/device
+# registries, the recorder DB and the logs are all excluded on purpose — an
+# entry is where a live credential lives (giromilano's is a session cookie).
+# core.uuid is excluded too, so each instance keeps its own identity.
+IDENTITY_FILES='auth auth_provider.homeassistant onboarding person core.config http http.auth lovelace_dashboards lovelace_resources frontend.system_data'
+
+# Home Assistant's console formatter is
+#   %(asctime)s.%(msecs)03d %(levelname)s (%(threadName)s) [%(name)s] %(message)s
+# i.e. "2026-09-15 01:02:03.456 ERROR (MainThread) [x] ...". The milliseconds
+# matter: a regex without them matches nothing, and a counter that matches
+# nothing reports every boot as clean.
+ERR_RE='^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} (ERROR|CRITICAL) '
+# A component that fails to import leaves HA running and looking healthy with
+# zero entities. Always surfaced, strict or not.
+SETUP_FAIL_RE='Setup failed for custom_components\.'
+
+# --- logging -----------------------------------------------------------------
+if [ -t 2 ]; then
+  _b=$'\033[1m'; _r=$'\033[31m'; _g=$'\033[32m'; _y=$'\033[33m'; _n=$'\033[0m'
+else
+  _b=''; _r=''; _g=''; _y=''; _n=''
+fi
+info() { printf '%s==>%s %s\n' "$_b" "$_n" "$*" >&2; }
+ok()   { printf '%s  ok%s %s\n' "$_g" "$_n" "$*" >&2; }
+warn() { printf '%swarn%s %s\n' "$_y" "$_n" "$*" >&2; }
+die()  { printf '%sFAIL%s %s\n' "$_r" "$_n" "$1" >&2; exit "${2:-1}"; }
+
+usage() {
+  cat >&2 <<'EOF'
+ha-local — run a custom component in a real Home Assistant at prod's version.
+
+  ha-local up [--wait] [--fresh] [--strict] [--pull] [--seed NAME]
+  ha-local down [--purge] [--yes]
+  ha-local restart [--wait]
+  ha-local logs [-f] [--errors] [--component DOMAIN] [--tail N]
+  ha-local shell [-c CMD]
+  ha-local url
+  ha-local status [NAME]
+  ha-local config [--json] [--write]
+  ha-local test [--keep] [-- ARGS...]
+  ha-local seed --save NAME     save this instance's onboarding as a seed
+  ha-local seed --list          list seeds
+  ha-local seed --rm NAME       delete a seed
+
+Global options (before the verb):
+  --component PATH   component repo root; repeatable
+  --all              include every sibling component repo
+  --name NAME        instance name (default: slug of the domains)
+  --port N           host port (default: sticky per instance)
+  --ha-version VER   HA image tag (default: prod's version)
+  --config FILE      hadev.yaml (default: nearest ancestor)
+  --state-dir DIR    override the state root
+  -V                 print tool identity and exit
+
+Exit codes: 0 ok, 2 usage, 3 readiness timeout, 4 pre-flight failure,
+            5 pytest failed.
+EOF
+  exit "${1:-2}"
+}
+
+# --- config file -------------------------------------------------------------
+# hadev.yaml is deliberately a flat subset — scalars and string lists — parsed
+# here rather than pulling in a YAML dependency. Anything richer belongs in a
+# shell command, not in a config file for a 400-line script.
+# Both readers are *total*: they print nothing and succeed when the file is
+# missing or the key is unset. Under `set -e` a bare `x="$(cfg_get k)"` whose
+# substitution fails kills the whole script on the spot, and an empty string is
+# already the "unset" signal every caller checks for.
+CFG_FILE=""
+cfg_get() {
+  [ -n "$CFG_FILE" ] && [ -f "$CFG_FILE" ] || return 0
+  sed -n "s/^${1}:[[:space:]]*\(.*\)$/\1/p" "$CFG_FILE" | head -1 \
+    | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"
+  return 0
+}
+cfg_list() {
+  [ -n "$CFG_FILE" ] && [ -f "$CFG_FILE" ] || return 0
+  awk -v key="$1" '
+    $0 ~ "^"key":[[:space:]]*$" { inside=1; next }
+    inside && /^[[:space:]]+-[[:space:]]*/ {
+      line=$0; sub(/^[[:space:]]+-[[:space:]]*/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      gsub(/^"|"$/, "", line); gsub(/^'"'"'|'"'"'$/, "", line)
+      print line; next
+    }
+    inside && /^[^[:space:]#]/ { inside=0 }
+  ' "$CFG_FILE"
+}
+
+# --- container runtime -------------------------------------------------------
+# Resolved by *executing* the compose plugin, not by checking for a binary:
+# podman-compose may be absent while podman is present, and the older engine's
+# `command -v cd` test always succeeded because cd is a shell builtin.
+detect_runtime() {
+  if docker compose version >/dev/null 2>&1; then
+    COMPOSE_CMD=(docker compose); RUNTIME=docker
+  elif podman compose version >/dev/null 2>&1; then
+    COMPOSE_CMD=(podman compose); RUNTIME=podman
+  else
+    die "no compose runtime found — need 'docker compose' (v2+) or 'podman compose'" 4
+  fi
+  # SELinux relabelling flags are for podman on an enforcing host. On AppArmor
+  # (Ubuntu) they are meaningless, and emitting them can make the daemon refuse.
+  SELINUX_SUFFIX=""
+  if [ "$RUNTIME" = podman ] && command -v getenforce >/dev/null 2>&1 \
+     && [ "$(getenforce 2>/dev/null)" = "Enforcing" ]; then
+    SELINUX_SUFFIX=",z"
+  fi
+}
+
+# --- discovery ---------------------------------------------------------------
+# A component root is a directory holding custom_components/<one>/manifest.json.
+# The manifest.json test plus is_dir() makes this robust against stray files in
+# custom_components/ (a zero-byte "__init__,py" cannot match either).
+component_root_from() {
+  local d="$1"
+  while :; do
+    if [ -d "$d/custom_components" ]; then
+      local found=""
+      for cand in "$d"/custom_components/*/; do
+        [ -d "$cand" ] || continue
+        [ -f "${cand}manifest.json" ] || continue
+        found="${found}${cand}"
+      done
+      if [ -n "$found" ]; then printf '%s\n' "$d"; return 0; fi
+    fi
+    [ "$d" = "/" ] && return 1
+    d="$(dirname "$d")"
+  done
+}
+
+# Read a flat JSON scalar. Values may be quoted strings *or* bare numbers, and
+# meta.json stores the port as a number: a strings-only reader returned empty
+# for it, so the port looked unset and was reallocated on every run — which
+# changed the compose, which recreated the container.
+json_field() {
+  sed -n \
+    -e "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" \
+    -e "s/.*\"$2\"[[:space:]]*:[[:space:]]*\([^,}[:space:]]*\).*/\1/p" \
+    "$1" | head -1
+}
+
+component_import_name() {
+  local root="$1" hits=() d
+  for d in "$root"/custom_components/*/; do
+    [ -d "$d" ] || continue
+    [ -f "${d}manifest.json" ] || continue
+    hits+=("$(basename "$d")")
+  done
+  [ "${#hits[@]}" -eq 0 ] && die "no component under ${root}/custom_components" 4
+  if [ "${#hits[@]}" -gt 1 ]; then
+    die "${root} holds ${#hits[@]} components (${hits[*]}); pass --component explicitly" 4
+  fi
+  printf '%s\n' "${hits[0]}"
+}
+
+# --- state -------------------------------------------------------------------
+slug() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:alnum:]-' '-' | sed -e 's/^-*//' -e 's/-*$//'; }
+
+# Locked at the state *root*, not per instance: the instance name — and so the
+# state dir — is only known after discovery, and discovery itself allocates a
+# port, so two concurrent `up` calls must not race there. The critical sections
+# are seconds long, so serialising them costs nothing next to an HA boot.
+STATE_ROOT="${HA_LOCAL_STATE:-$DEFAULT_STATE_ROOT}"
+flock_state() {
+  mkdir -p "$STATE_ROOT"
+  exec 9>"${STATE_ROOT}/.lock"
+  flock 9
+}
+
+meta_get() {
+  [ -f "${STATE_DIR}/meta.json" ] || return 0
+  json_field "${STATE_DIR}/meta.json" "$1"
+  return 0
+}
+
+# --- version -----------------------------------------------------------------
+# Order mirrors ha-config/bin/_common.sh, minus its `stable` fallback. A silent
+# fallback to stable means quietly testing a different HA than prod — the exact
+# failure this tool exists to remove. Say so instead.
+probe_prod_version() {
+  local root="$1" base
+  for base in "$root" "$(dirname "$root")"; do
+    if [ -f "$base/ha-config/.work/prod-version" ]; then
+      tr -d '[:space:]' < "$base/ha-config/.work/prod-version"; return 0
+    fi
+  done
+  for base in "$root" "$(dirname "$root")"; do
+    local cand
+    for cand in "$base"/*/.work/prod-version; do
+      [ -f "$cand" ] && { tr -d '[:space:]' < "$cand"; return 0; }
+    done
+  done
+  return 1
+}
+
+no_version_hint() {
+  cat >&2 <<'EOF'
+cannot determine the production Home Assistant version.
+Fix one of:
+  - run ha-config/bin/ha-pull   (writes ha-config/.work/prod-version)
+  - set ha_version: in hadev.yaml
+  - pass --ha-version 2026.8.1
+EOF
+}
+
+# --- port --------------------------------------------------------------------
+port_in_use() {
+  local p="$1"
+  if "$RUNTIME" ps --format '{{.Ports}}' 2>/dev/null | grep -qE "[:.]${p}->"; then return 0; fi
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 - "$p" <<'PY' 2>/dev/null
+import socket, sys
+s = socket.socket()
+try:
+    s.bind(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    sys.exit(0)
+finally:
+    s.close()
+sys.exit(1)
+PY
+}
+
+pick_port() {
+  local p
+  for (( p=PORT_RANGE_START; p<=PORT_RANGE_END; p++ )); do
+    port_in_use "$p" || { printf '%s\n' "$p"; return 0; }
+  done
+  die "no free port in ${PORT_RANGE_START}..${PORT_RANGE_END}" 4
+}
+
+# --- resolve -----------------------------------------------------------------
+resolve() {
+  # Reset on entry: `test` resolves once to find any running instance and again
+  # inside `up`, and these lists are appended to per component. Without the
+  # reset the second pass doubled the domain list and produced a *second*
+  # instance called "giromilano-giromilano" instead of reusing the first.
+  COMPONENT_ROOTS=(); DOMAINS=(); IMPORT_NAMES=()
+  if [ -z "$CFG_FILE" ]; then
+    local d="$PWD"
+    while :; do
+      if [ -f "$d/hadev.yaml" ]; then CFG_FILE="$d/hadev.yaml"; break; fi
+      [ "$d" = "/" ] && break
+      d="$(dirname "$d")"
+    done
+  fi
+  local cfg_dir=""
+  [ -n "$CFG_FILE" ] && cfg_dir="$(dirname "$CFG_FILE")"
+
+  if [ "${#CLI_COMPONENTS[@]}" -gt 0 ]; then
+    COMPONENT_ROOTS=("${CLI_COMPONENTS[@]}")
+  elif [ -n "$cfg_dir" ] && cfg_list components | grep -q .; then
+    while IFS= read -r c; do
+      [ -n "$c" ] || continue
+      case "$c" in /*) COMPONENT_ROOTS+=("$c") ;; *) COMPONENT_ROOTS+=("$(cd "$cfg_dir" && pwd)/$c") ;; esac
+    done < <(cfg_list components)
+  else
+    local r; r="$(component_root_from "$PWD")" \
+      || die "no custom_components/*/manifest.json above $PWD; cd into a component repo or pass --component" 4
+    COMPONENT_ROOTS=("$r")
+  fi
+
+  if [ "$ALL_SIBLINGS" = 1 ]; then
+    local s
+    for s in "$(dirname "${COMPONENT_ROOTS[0]}")"/*/; do
+      [ -d "$s" ] || continue
+      component_root_from "$s" >/dev/null 2>&1 || continue
+      local known=0 r
+      for r in "${COMPONENT_ROOTS[@]}"; do [ "$(cd "$r" && pwd)" = "$(cd "$s" && pwd)" ] && known=1; done
+      [ "$known" = 0 ] && COMPONENT_ROOTS+=("${s%/}")
+    done
+  fi
+
+  local r
+  for r in "${COMPONENT_ROOTS[@]}"; do
+    [ -d "$r" ] || die "component root does not exist: $r" 4
+    local name; name="$(component_import_name "$r")"
+    # HA imports custom_components.<dirname>; a manifest whose domain disagrees
+    # is a hard error upstream, so fail here rather than mounting something HA
+    # will not load.
+    local dom; dom="$(json_field "${r}/custom_components/${name}/manifest.json" domain)"
+    [ -n "$dom" ] || die "${r}/custom_components/${name}/manifest.json has no domain" 4
+    [ "$dom" = "$name" ] || die "manifest domain '${dom}' != directory '${name}' in ${r}; HA requires they match" 4
+    IMPORT_NAMES+=("$name"); DOMAINS+=("$dom")
+  done
+
+  # $HA_VERSION is read once, up front: the variable is reassigned below, so
+  # testing it later would compare the resolved value against itself.
+  local env_ver="${HA_VERSION:-}"
+  if [ -n "$CLI_HA_VERSION" ]; then HA_VERSION="$CLI_HA_VERSION"
+  elif v="$(cfg_get ha_version)" && [ -n "$v" ]; then HA_VERSION="$v"
+  elif [ -n "$env_ver" ]; then HA_VERSION="$env_ver"
+  elif v="$(probe_prod_version "${COMPONENT_ROOTS[0]}")" && [ -n "$v" ]; then HA_VERSION="$v"
+  else no_version_hint; die "production HA version unknown" 4
+  fi
+  IMAGE="${HA_LOCAL_REGISTRY:-homeassistant/home-assistant}:${HA_VERSION}"
+
+  local sorted; sorted="$(printf '%s\n' "${DOMAINS[@]}" | sort | tr '\n' '-' )"; sorted="${sorted%-}"
+  NAME="${CLI_NAME:-$(cfg_get name)}"; [ -n "$NAME" ] || NAME="$(slug "$sorted")"
+
+  STATE_DIR="${CLI_STATE_DIR:-${STATE_ROOT}/instances/${NAME}}"
+  mkdir -p "$STATE_DIR"
+
+  local ro; ro="$(cfg_get read_only)"; [ -n "$ro" ] || ro="true"
+  READ_ONLY="$ro"
+  TZ_VALUE="${CLI_TZ:-$(cfg_get tz)}"
+  if [ -z "$TZ_VALUE" ]; then
+    if [ -n "${TZ:-}" ]; then TZ_VALUE="$TZ"
+    elif [ -r /etc/timezone ]; then TZ_VALUE="$(tr -d '[:space:]' < /etc/timezone)"
+    else TZ_VALUE="Etc/UTC"; fi
+  fi
+
+  if [ -n "$CLI_PORT" ]; then PORT="$CLI_PORT"
+  elif p="$(cfg_get port)"; [ -n "$p" ]; then PORT="$p"
+  elif p="$(meta_get port 2>/dev/null)"; [ -n "$p" ]; then PORT="$p"
+  else PORT="$(pick_port)"; fi
+
+  if port_in_use "$PORT"; then
+    if [ "${PORT:-}" = "$(meta_get port 2>/dev/null || true)" ] && [ -n "$(container_id)" ]; then
+      : # our own instance already publishes it
+    else
+      local new; new="$(pick_port)"
+      warn "port ${PORT} is taken; using ${new} — the URL has changed"
+      PORT="$new"
+    fi
+  fi
+}
+
+# --- compose -----------------------------------------------------------------
+container_id() { "$RUNTIME" ps -aq -f "label=ha-local.instance=${NAME}" 2>/dev/null | head -1; }
+
+emit_compose() {
+  local out="${STATE_DIR}/docker-compose.yml"
+  local ro=""; [ "$READ_ONLY" = "true" ] && ro=":ro"
+
+  # Byte-stable on purpose: identical inputs must produce an identical file, or
+  # the compose service hash changes and every `up` recreates the container,
+  # throwing away uptime and any in-container pip work. Volatile values
+  # (timestamps) belong in meta.json, never here.
+  {
+    printf '# GENERATED by ha-local %s — do not edit, regenerated on every command.\n' "$HA_LOCAL_VERSION"
+    printf '# instance: %s | HA %s | domains: %s\n' "$NAME" "$HA_VERSION" "${DOMAINS[*]}"
+    printf 'name: ha-local-%s\n' "$NAME"
+    printf 'services:\n  ha:\n'
+    printf '    image: %s\n' "$IMAGE"
+    printf '    container_name: ha-local-%s\n' "$NAME"
+    printf '    restart: unless-stopped\n'
+    printf '    ports:\n      - "%s:%s:8123"\n' "${HA_LOCAL_BIND:-127.0.0.1}" "$PORT"
+    printf '    environment:\n'
+    printf '      TZ: "%s"\n' "$TZ_VALUE"
+    # Container root is host root here (rootful docker), so without this Python
+    # writes root-owned .pyc files into the working tree.
+    printf '      PYTHONDONTWRITEBYTECODE: "1"\n'
+    printf '    volumes:\n'
+    printf '      - "%s/config:/config"\n' "$STATE_DIR"
+    local i
+    for i in "${!COMPONENT_ROOTS[@]}"; do
+      local root="${COMPONENT_ROOTS[$i]}" imp="${IMPORT_NAMES[$i]}"
+      printf '      - "%s/custom_components/%s:/config/custom_components/%s%s%s"\n' \
+        "$root" "$imp" "$imp" "$ro" "$SELINUX_SUFFIX"
+      # Enumerated, not templated from the domain: my-other-component ships
+      # www/community/my-other-component-card, not www/community/my-other-component.
+      local x
+      for x in "$root"/www/community/*/; do
+        [ -d "$x" ] || continue
+        local xn; xn="$(basename "$x")"
+        printf '      - "%s:/config/www/community/%s%s%s"\n' "${x%/}" "$xn" "$ro" "$SELINUX_SUFFIX"
+      done
+      for x in "$root"/blueprints/automation/*/; do
+        [ -d "$x" ] || continue
+        local xn; xn="$(basename "$x")"
+        printf '      - "%s:/config/blueprints/automation/%s%s%s"\n' "${x%/}" "$xn" "$ro" "$SELINUX_SUFFIX"
+      done
+    done
+    while IFS= read -r m; do
+      [ -n "$m" ] || continue
+      printf '      - "%s"\n' "$m"
+    done < <(cfg_list extra_mounts)
+    printf '    labels:\n'
+    printf '      ha-local.instance: "%s"\n' "$NAME"
+    printf '      ha-local.domains: "%s"\n' "$(printf '%s,' "${DOMAINS[@]}" | sed 's/,$//')"
+    printf '      ha-local.ha-version: "%s"\n' "$HA_VERSION"
+  } > "$out"
+  COMPOSE_FILE="$out"
+}
+
+# The single place that knows how the project is addressed. Spelling out
+# -p/-f/--project-directory at each call site is how the pre-flight `config -q`
+# came to validate the wrong file — the component repo's, which does not exist.
+compose() {
+  "${COMPOSE_CMD[@]}" -p "ha-local-${NAME}" -f "$COMPOSE_FILE" \
+    --project-directory "$STATE_DIR" "$@"
+}
+
+# Create every /config-side mountpoint as the host user, before starting.
+# Docker creates a missing bind-mountpoint itself, as container root — and with
+# rootful docker that is host root, so the directory becomes unremovable by
+# `down --purge`. Pre-creating the parents broadly is not enough: Docker creates
+# the *leaf*, so blueprints/automation/<domain> and www/community/<card> end up
+# root-owned even though blueprints/ and www/ were ours.
+seed_mountpoints() {
+  local line tgt
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    tgt="${line#*:}"; tgt="${tgt%%:*}"
+    case "$tgt" in /config/*) ;; *) continue ;; esac
+    mkdir -p "${STATE_DIR}${tgt}" 2>/dev/null || true
+  done < <(sed -n 's/^      - "\([^"]*\)".*/\1/p' "$COMPOSE_FILE")
+}
+
+# Fail before invoking compose if any mount source is missing: Docker would
+# otherwise silently create an empty root-owned directory and HA would load an
+# empty component.
+validate_mounts() {
+  local compose="$1" line src rest tgt missing=() targets=()
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    src="${line%%:*}"; rest="${line#*:}"; tgt="${rest%%:*}"
+    case "$tgt" in /config*) ;; *) continue ;; esac
+    # /config itself is the state dir, which we create — checking it here would
+    # fail every first run, since validation happens before ensure_config_dir.
+    [ "$tgt" = "/config" ] && continue
+    # Relative extra_mounts resolve against the compose project directory (the
+    # state dir), not the CWD — a check performed here would test the wrong path.
+    case "$src" in /*) ;; *) continue ;; esac
+    [ -e "$src" ] || missing+=("$src")
+    targets+=("$tgt")
+  done < <(sed -n 's/^      - "\([^"]*\)".*/\1/p' "$compose")
+  if [ "${#missing[@]}" -gt 0 ]; then
+    warn "mount source(s) do not exist:"
+    printf '       %s\n' "${missing[@]}" >&2
+    die "refusing to let Docker create empty mount sources" 4
+  fi
+  # Duplicate targets mean two components fighting over one path.
+  local dups
+  dups="$(printf '%s\n' "${targets[@]}" | sort | uniq -d)"
+  [ -n "$dups" ] && die "duplicate mount target(s): $(printf '%s ' $dups)" 4
+  return 0
+}
+
+write_meta() {
+  # `created` is preserved across runs so the timestamp reflects the instance's
+  # birth, not the last command that rewrote the file.
+  local created
+  created="$(meta_get created)"
+  [ -n "$created" ] || created="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  cat > "${STATE_DIR}/meta.json" <<EOF
+{
+  "name": "${NAME}",
+  "port": ${PORT},
+  "ha_version": "${HA_VERSION}",
+  "image": "${IMAGE}",
+  "domains": "$(printf '%s,' "${DOMAINS[@]}" | sed 's/,$//')",
+  "state_dir": "${STATE_DIR}",
+  "created": "${created}"
+}
+EOF
+}
+
+ensure_config_dir() {
+  local cfg="${STATE_DIR}/config"
+  mkdir -p "$cfg"
+  # Pre-created as the host user. HA runs as real root here, so anything it
+  # creates comes out root-owned — survivable (see the container-side prune in
+  # cmd_down) but every directory made in advance is one less to clean up.
+  mkdir -p "$cfg"/{.storage,deps,.cache,tts,image,camera,backups,media,www,blueprints,custom_components}
+  if [ ! -f "$cfg/configuration.yaml" ]; then
+    {
+      printf '# Generated by ha-local on first run. Yours to edit — ha-local never\n'
+      printf '# rewrites this file (use `up --fresh` to start over).\n'
+      printf 'default_config:\n\n'
+      printf 'logger:\n  default: info\n  logs:\n'
+      local d; for d in "${DOMAINS[@]}"; do printf '    custom_components.%s: debug\n' "$d"; done
+    } > "$cfg/configuration.yaml"
+  else
+    local d missing=()
+    for d in "${DOMAINS[@]}"; do
+      grep -q "custom_components\.${d}:" "$cfg/configuration.yaml" || missing+=("$d")
+    done
+    if [ "${#missing[@]}" -gt 0 ]; then
+      warn "configuration.yaml does not enable debug for: ${missing[*]}"
+      warn "add under logger.logs:"
+      for d in "${missing[@]}"; do warn "    custom_components.${d}: debug"; done
+    fi
+  fi
+}
+
+# Ready means "booted since the current container start". Without --since the
+# previous run's line is still buffered and a restart reports ready instantly.
+wait_ready() {
+  local cid; cid="$(container_id)"
+  [ -n "$cid" ] || die "no container for instance ${NAME}" 4
+  local started_at; started_at="$("$RUNTIME" inspect -f '{{.State.StartedAt}}' "$cid")"
+  local deadline=$(( $(date +%s) + READY_TIMEOUT ))
+  info "waiting for '${READY_STRING}' (up to ${READY_TIMEOUT}s)"
+  while :; do
+    if "$RUNTIME" logs --since "$started_at" "$cid" 2>&1 | grep -q "$READY_STRING"; then
+      ok "ready — http://localhost:${PORT}"
+      return 0
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      warn "timed out; last 60 log lines:"
+      "$RUNTIME" logs --tail 60 "$cid" >&2 2>&1 || true
+      return 3
+    fi
+    sleep 3
+  done
+}
+
+# Report errors from this boot. Interactive runs must not fail on container
+# noise (bluetooth/usb/cloud cannot succeed in a bridge-networked container),
+# so only component-scoped lines can fail a run, and only under --strict.
+report_errors() {
+  local cid; cid="$(container_id)"; [ -n "$cid" ] || return 0
+  local started_at; started_at="$("$RUNTIME" inspect -f '{{.State.StartedAt}}' "$cid")"
+  local logs errs comp setup scoped=0
+  logs="$("$RUNTIME" logs --since "$started_at" "$cid" 2>&1 || true)"
+  errs="$(printf '%s\n' "$logs" | grep -aE "$ERR_RE" || true)"
+  setup="$(printf '%s\n' "$logs" | grep -aE "$SETUP_FAIL_RE" || true)"
+
+  local re_comp; re_comp="custom_components\.($(printf '%s|' "${DOMAINS[@]}" | sed 's/|$//'))\b"
+  if [ -n "$errs" ]; then
+    comp="$(printf '%s\n' "$errs" | grep -aE "$re_comp" || true)"
+    scoped="$(printf '%s\n' "$comp" | grep -c . || true)"
+    local total; total="$(printf '%s\n' "$errs" | grep -c . || true)"
+    if [ "${total:-0}" -gt "${scoped:-0}" ]; then
+      warn "${total} ERROR line(s) since boot, ${scoped} from this component"
+      warn "(the rest are container-environment noise: bluetooth/usb/cloud)"
+    elif [ "${total:-0}" -gt 0 ]; then
+      warn "${total} ERROR line(s) from this component"
+    fi
+    [ -n "$comp" ] && printf '%s\n' "$comp" >&2
+  else
+    ok "no ERROR lines since boot"
+  fi
+  if [ -n "$setup" ]; then
+    printf '%s\n' "$setup" >&2
+    die "a custom_component failed to set up" 4
+  fi
+  if [ "$STRICT" = 1 ] && [ "${scoped:-0}" -gt 0 ]; then
+    die "${scoped} component ERROR line(s) (--strict)" 4
+  fi
+  return 0
+}
+
+# --- seeds -------------------------------------------------------------------
+# A seed is a snapshot of just the onboarded-identity files, so a new instance
+# boots already onboarded and the config flow stops being the first thing you do.
+# It lives under the state root — never inside a repo, and never in git.
+seed_dir() { printf '%s/seeds/%s\n' "$STATE_ROOT" "$1"; }
+
+identity_files_present() {
+  # Existence is checked from the host (which needs only search permission on
+  # .storage) while the contents are read through the container (which is root
+  # in there). The files themselves are 0600 root and unreadable from here.
+  local f
+  for f in $IDENTITY_FILES; do
+    [ -e "${STATE_DIR}/config/.storage/$f" ] && printf '%s\n' "$f"
+  done
+}
+
+seed_save() {
+  local name="$1" dest files files_json
+  dest="$(seed_dir "$name")"
+  if [ ! -d "${STATE_DIR}/config/.storage" ]; then
+    # resolve creates the state dir before anything knows whether the instance
+    # exists, so a mistyped --name would otherwise leave an empty husk behind.
+    # rmdir only succeeds on an empty dir, which is exactly the case to clean.
+    rmdir "$STATE_DIR" 2>/dev/null || true
+    die "instance ${NAME} has no config yet — run 'ha-local up' first"
+  fi
+
+  files="$(identity_files_present)"
+  [ -n "$files" ] || die "nothing to seed: ${STATE_DIR}/config holds no onboarding state"
+
+  rm -rf "$dest"; mkdir -p "$dest/.storage"
+  # Stream to a host-side tar so the seed's own files stay owned by you, even
+  # though the container (running as root) is what can read them.
+  "$RUNTIME" run --rm -v "${STATE_DIR}/config/.storage:/s:ro" "$IMAGE" \
+    tar cf - -C /s $files | tar xf - -C "$dest/.storage"
+  files_json="$(printf '%s\n' $files | sed 's/.*/"&"/' | paste -sd, -)"
+  cat > "${dest}/seed.json" <<EOF
+{
+  "name": "${name}",
+  "created": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
+  "ha_version": "${HA_VERSION}",
+  "source_instance": "${NAME}",
+  "files": [${files_json}]
+}
+EOF
+  ok "seed '${name}' saved — $(printf '%s ' $files | wc -w) files: onboarding + login only"
+  info "integrations are not seeded: each instance adds them through the UI afresh"
+}
+
+seed_apply() {
+  local name="$1" src seed_ver
+  src="$(seed_dir "$name")"
+  [ -d "${src}/.storage" ] || die "no seed named '${name}' — see 'ha-local seed --list'"
+
+  if [ -e "${STATE_DIR}/config/.storage/onboarding" ]; then
+    warn "instance ${NAME} is already onboarded; seed '${name}' ignored"
+    warn "use 'ha-local up --fresh' to start over from the seed"
+    return 0
+  fi
+
+  seed_ver="$(sed -n 's/.*"ha_version":[[:space:]]*"\([^"]*\)".*/\1/p' "${src}/seed.json" 2>/dev/null | head -1)"
+  if [ -n "$seed_ver" ] && [ "$seed_ver" != "$HA_VERSION" ]; then
+    warn "seed was made on HA ${seed_ver}; booting ${HA_VERSION} — .storage migrates forward, not back"
+  fi
+
+  info "seeding ${NAME} from '${name}' — onboarding skipped"
+  tar cf - -C "${src}/.storage" . \
+    | "$RUNTIME" run --rm -i -v "${STATE_DIR}/config/.storage:/s" "$IMAGE" tar xf - -C /s
+  ok "seeded — log in with the account the seed was taken from"
+}
+
+cmd_seed() {
+  local d n=0
+  if [ "$SEED_LIST" = 1 ]; then
+    printf 'seed\tcreated\tha version\n'
+    for d in "${STATE_ROOT}"/seeds/*/; do
+      [ -d "$d" ] || continue
+      n=$((n + 1))
+      printf '%s\t%s\t%s\n' "$(basename "$d")" \
+        "$(sed -n 's/.*"created":[[:space:]]*"\([^"]*\)".*/\1/p' "${d}seed.json" 2>/dev/null | head -1)" \
+        "$(sed -n 's/.*"ha_version":[[:space:]]*"\([^"]*\)".*/\1/p' "${d}seed.json" 2>/dev/null | head -1)"
+    done
+    [ "$n" -gt 0 ] || info "no seeds yet — 'ha-local seed --save NAME' on an onboarded instance"
+    return 0
+  fi
+  if [ -n "$SEED_RM" ]; then
+    d="$(seed_dir "$SEED_RM")"
+    [ -d "$d" ] || die "no seed named '${SEED_RM}'"
+    rm -rf "$d"; ok "removed seed '${SEED_RM}'"
+    return 0
+  fi
+  # Listing and removing need neither a runtime nor a component repo: seeds are
+  # workspace-level, and the whole point is that you can inspect them from anywhere.
+  [ -n "$SEED_SAVE" ] || usage 2
+  detect_runtime
+  flock_state
+  resolve
+  seed_save "$SEED_SAVE"
+}
+
+# --- verbs -------------------------------------------------------------------
+cmd_up() {
+  flock_state
+  detect_runtime
+  resolve
+  emit_compose
+  validate_mounts "$COMPOSE_FILE"
+  local compose_err
+  if ! compose_err="$(compose config -q 2>&1)"; then
+    warn "generated compose is invalid:"
+    printf '%s\n' "$compose_err" >&2
+    die "inspect it with 'ha-local config'"
+  fi
+
+  if [ "$FRESH" = 1 ] && [ -d "${STATE_DIR}/config" ]; then
+    local old="${STATE_DIR}/config.old-$(date +%s)"
+    # A rename inside a host-owned parent always succeeds, unlike rm -rf on a
+    # root-owned tree. --fresh also has to force a recreate: moving the dir
+    # aside does not change the service hash, so a plain `up -d` would leave the
+    # running process holding the renamed directory.
+    mv "${STATE_DIR}/config" "$old" && ok "old config kept at ${old}"
+  fi
+  sha256sum "$COMPOSE_FILE" | cut -d' ' -f1 > "${STATE_DIR}/compose.sha256"
+  ensure_config_dir
+  seed_mountpoints
+  # Before write_meta and before the container starts: seeding is a plain file
+  # copy into a config dir that must not yet have been booted, so there is
+  # nothing to restart and no half-seeded state to recover from.
+  if [ -n "$SEED" ]; then seed_apply "$SEED"; fi
+  write_meta
+
+  # Version moved under a persisted config: .storage migrates forward and cannot
+  # go back, so say so rather than silently upgrading.
+  if [ -f "${STATE_DIR}/config/.HA_VERSION" ]; then
+    local onbox; onbox="$(tr -d '[:space:]' < "${STATE_DIR}/config/.HA_VERSION")"
+    if [ -n "$onbox" ] && [ "$onbox" != "$HA_VERSION" ]; then
+      warn "config dir was last used by HA ${onbox}, now starting ${HA_VERSION}"
+      warn "HA migrates .storage forward and cannot downgrade; use --fresh to start clean"
+    fi
+  fi
+
+  local args=(up -d --remove-orphans)
+  [ "$FRESH" = 1 ] && args=(up -d --force-recreate --remove-orphans)
+  [ "$PULL" = 1 ] && args+=(--pull always)
+  info "starting ${NAME} (HA ${HA_VERSION}) on port ${PORT}"
+  compose "${args[@]}"
+  ok "container ha-local-${NAME} is up"
+
+  if [ "$WAIT" = 1 ]; then
+    wait_ready || exit 3
+    report_errors
+  else
+    printf 'http://localhost:%s\n' "$PORT"
+  fi
+}
+
+cmd_down() {
+  flock_state
+  detect_runtime; resolve
+  # Purge before the container check: a stopped or already-removed instance
+  # still has a config dir, and "not running" must not silently mean "not purged".
+  if [ "$PURGE" = 1 ]; then
+    [ "$ASSUME_YES" = 1 ] || die "--purge deletes the HA config dir (and the config entry); re-run with --yes" 2
+    # config.old-* are what `up --fresh` left behind. They are root-owned, so a
+    # plain `rm` cannot touch them: purge is the only way out, and a purge that
+    # skipped them would leave a directory that accumulates forever, invisible
+    # and unremovable. Purge means everything this instance persisted.
+    local d
+    for d in "${STATE_DIR}/config" "${STATE_DIR}"/config.old-*; do
+      [ -d "$d" ] || continue
+      info "purging ${d}"
+      # A root-owned tree needs the container's own root to delete: /init execs
+      # its arguments, so this is rm-as-root without a second image. The mount
+      # root itself cannot be unlinked from inside; emptying it is enough for
+      # the host rm that follows.
+      "$RUNTIME" run --rm -v "$d:/config" "$IMAGE" rm -rf /config >/dev/null 2>&1 || true
+      rm -rf "$d" 2>/dev/null || warn "could not fully remove ${d}"
+    done
+  fi
+
+  local cid; cid="$(container_id)"
+  if [ -z "$cid" ]; then
+    ok "instance ${NAME} is not running"
+    return 0
+  fi
+  info "stopping ${NAME}"
+  "$RUNTIME" rm -f "$cid" >/dev/null
+  if [ "$PURGE" = 1 ]; then
+    ok "stopped ${NAME} (config purged)"
+  else
+    ok "stopped ${NAME} (config preserved at ${STATE_DIR}/config)"
+  fi
+}
+
+cmd_restart() {
+  flock_state
+  detect_runtime; resolve
+  local cid; cid="$(container_id)"
+  [ -n "$cid" ] || die "instance ${NAME} is not running — use 'ha-local up'" 4
+  # The component is bind-mounted, so a restart re-imports edited code in a fresh
+  # process: no rebuild, no recreate, and the config entry survives.
+  emit_compose
+  if [ -f "${STATE_DIR}/compose.sha256" ]; then
+    local now was
+    now="$(sha256sum "$COMPOSE_FILE" | cut -d' ' -f1)"
+    was="$(cat "${STATE_DIR}/compose.sha256")"
+    if [ "$now" != "$was" ]; then
+      warn "the generated compose changed (mounts, port or version)"
+      warn "the running container is stale — use 'ha-local up' instead of restart"
+    fi
+  fi
+  info "restarting ${NAME}"
+  "$RUNTIME" restart "$cid" >/dev/null
+  ok "restarted"
+  [ "$WAIT" = 1 ] && { wait_ready || exit 3; report_errors; }
+  return 0
+}
+
+cmd_logs() {
+  detect_runtime; resolve
+  local cid; cid="$(container_id)"
+  [ -n "$cid" ] || die "instance ${NAME} is not running" 4
+  if [ "$ERRORS_ONLY" = 1 ]; then
+    local started_at; started_at="$("$RUNTIME" inspect -f '{{.State.StartedAt}}' "$cid")"
+    local re="^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{3} (ERROR|CRITICAL) "
+    [ -n "$COMPONENT_FILTER" ] && re="${re}.*custom_components\.${COMPONENT_FILTER}\b"
+    # docker logs, not compose logs: compose prefixes every line, which breaks
+    # the ^-anchored match.
+    "$RUNTIME" logs --since "$started_at" "$cid" 2>&1 | grep -aE "$re" || ok "no matching ERROR lines"
+    return 0
+  fi
+  local args=(logs)
+  [ "$FOLLOW" = 1 ] && args+=(-f)
+  [ -n "$TAIL" ] && args+=(--tail "$TAIL")
+  "$RUNTIME" "${args[@]}" "$cid"
+}
+
+cmd_shell() {
+  detect_runtime; resolve
+  local cid; cid="$(container_id)"
+  [ -n "$cid" ] || die "instance ${NAME} is not running" 4
+  if [ -n "$SHELL_CMD" ]; then "$RUNTIME" exec "$cid" bash -lc "$SHELL_CMD"
+  else "$RUNTIME" exec -it "$cid" bash; fi
+}
+
+cmd_url() { detect_runtime; resolve; printf 'http://localhost:%s\n' "$PORT"; }
+
+cmd_status() {
+  detect_runtime
+  if [ -z "$CLI_STATUS_NAME" ]; then
+    local ids; ids="$("$RUNTIME" ps -a --filter label=ha-local.instance --format '{{.ID}}' 2>/dev/null || true)"
+    [ -z "$ids" ] && { info "no ha-local instances"; return 0; }
+    "$RUNTIME" ps -a --filter label=ha-local.instance \
+      --format '{{.Label "ha-local.instance"}}\t{{.Status}}\t{{.Label "ha-local.ha-version"}}\t{{.Label "ha-local.domains"}}'
+    return 0
+  fi
+  NAME="$CLI_STATUS_NAME"; STATE_DIR="${CLI_STATE_DIR:-${STATE_ROOT}/instances/${NAME}}"
+  local cid; cid="$(container_id)"
+  printf 'instance    %s\n' "$NAME"
+  printf 'state dir   %s\n' "$STATE_DIR"
+  [ -n "$cid" ] && printf 'container   %s (%s)\n' "$cid" "$("$RUNTIME" inspect -f '{{.State.Status}}' "$cid")" \
+                || printf 'container   (not created)\n'
+  local v
+  v="$(meta_get image)";   printf 'image       %s\n' "${v:--}"
+  v="$(meta_get port)";    printf 'port        %s\n' "${v:--}"
+  v="$(meta_get domains)"; printf 'domains     %s\n' "${v:--}"
+  if [ -d "${STATE_DIR}/config" ]; then
+    printf 'config dir  %s (%s)\n' "${STATE_DIR}/config" "$(du -sh "${STATE_DIR}/config" 2>/dev/null | cut -f1)"
+    [ -f "${STATE_DIR}/config/.HA_VERSION" ] \
+      && printf 'on disk HA  %s\n' "$(tr -d '[:space:]' < "${STATE_DIR}/config/.HA_VERSION")"
+  fi
+  # `up --fresh` keeps the replaced config here. It is root-owned, so it is
+  # invisible to a plain `rm` and only `down --purge` can clear it.
+  local old; for old in "${STATE_DIR}"/config.old-*; do
+    [ -d "$old" ] || continue
+    printf 'stale config %s (removed by down --purge)\n' "$(basename "$old")"
+  done
+}
+
+cmd_config() {
+  detect_runtime; resolve
+  emit_compose
+  validate_mounts "$COMPOSE_FILE"
+  if [ "$JSON" = 1 ]; then
+    printf '{"name":"%s","port":%s,"ha_version":"%s","image":"%s","domains":"%s","compose":"%s","state_dir":"%s"}\n' \
+      "$NAME" "$PORT" "$HA_VERSION" "$IMAGE" "$(printf '%s,' "${DOMAINS[@]}" | sed 's/,$//')" "$COMPOSE_FILE" "$STATE_DIR"
+    return 0
+  fi
+  info "instance ${NAME} | HA ${HA_VERSION} | port ${PORT} | state ${STATE_DIR}"
+  cat "$COMPOSE_FILE"
+}
+
+cmd_test() {
+  detect_runtime; resolve
+  local pre_existing=0
+  [ -n "$(container_id)" ] && pre_existing=1
+
+  WAIT=1; cmd_up
+  local rc=0
+  # Both a runner and an interpreter to interrogate: pytest is not a Python, so
+  # the HA version under test has to be read from the venv's own python.
+  local -a py=() ha_probe=()
+  if [ -x "./.venv/bin/pytest" ]; then py=(./.venv/bin/pytest); ha_probe=(./.venv/bin/python)
+  elif [ -f uv.lock ] || [ -f pyproject.toml ]; then py=(uv run pytest); ha_probe=(uv run python)
+  elif command -v python3 >/dev/null 2>&1 && python3 -m pytest --version >/dev/null 2>&1; then
+    py=(python3 -m pytest); ha_probe=(python3)
+  else
+    warn "no pytest available in this repo. Bootstrap it with:"
+    if [ -f requirements.test.txt ]; then
+      warn "  uv venv && uv pip install -r requirements.test.txt"
+      warn "NOTE: that pin may lag prod's HA (${HA_VERSION}); check it before trusting results."
+    else
+      warn "  uv venv && uv pip install -r <requirements file>"
+    fi
+    [ "$pre_existing" = 0 ] && [ "$KEEP" != 1 ] && cmd_down_quiet
+    exit 5
+  fi
+  # The venv's HA is independent of the container's, and usually older. Name the
+  # one pytest is about to use: a silent mismatch is precisely the drift this
+  # tool exists to make visible.
+  local test_ha
+  test_ha="$("${ha_probe[@]}" -c 'from homeassistant.const import __version__; print(__version__)' 2>/dev/null || true)"
+  if [ -z "$test_ha" ]; then
+    warn "could not determine which HA version pytest will use"
+  elif [ "$test_ha" = "$HA_VERSION" ]; then
+    ok "pytest runs HA ${test_ha} — same as the container"
+  else
+    warn "pytest runs HA ${test_ha}; the container runs ${HA_VERSION}"
+    warn "the two answer different questions — do not read one as proof of the other"
+  fi
+  info "running pytest (host-side: pytest-homeassistant-custom-component pins its own HA,"
+  info "which would fight the container's ${HA_VERSION})"
+  "${py[@]}" "$@" || rc=$?
+  [ "$pre_existing" = 0 ] && [ "$KEEP" != 1 ] && cmd_down_quiet
+  [ "$rc" -ne 0 ] && exit 5
+  return 0
+}
+
+cmd_down_quiet() { cmd_down >/dev/null 2>&1 || true; }
+
+# --- arg parsing -------------------------------------------------------------
+CLI_COMPONENTS=(); ALL_SIBLINGS=0; CLI_NAME=""; CLI_PORT=""; CLI_HA_VERSION=""
+CLI_STATE_DIR=""; CLI_TZ=""; CLI_STATUS_NAME=""
+WAIT=0; FRESH=0; STRICT=0; PULL=0; PURGE=0; ASSUME_YES=0; KEEP=0
+FOLLOW=0; ERRORS_ONLY=0; COMPONENT_FILTER=""; TAIL=""; SHELL_CMD=""; JSON=0
+SEED=""; SEED_SAVE=""; SEED_RM=""; SEED_LIST=0
+EXTRA_ARGS=()
+
+VERB=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --component) shift; CLI_COMPONENTS+=("$1") ;;
+    --all) ALL_SIBLINGS=1 ;;
+    --name) shift; CLI_NAME="$1" ;;
+    --port) shift; CLI_PORT="$1" ;;
+    --ha-version) shift; CLI_HA_VERSION="$1" ;;
+    --config) shift; CFG_FILE="$1" ;;
+    --state-dir) shift; CLI_STATE_DIR="$1" ;;
+    -V|--tool-version)
+      printf 'ha-local %s\nengine: %s\n' "$HA_LOCAL_VERSION" "$SCRIPT_DIR"
+      git -C "$SCRIPT_DIR" rev-parse --short HEAD 2>/dev/null | sed 's/^/sha:    /' || true
+      exit 0 ;;
+    -h|--help) usage 0 ;;
+    --wait) WAIT=1 ;;
+    --fresh) FRESH=1 ;;
+    --strict) STRICT=1 ;;
+    --pull) PULL=1 ;;
+    --purge) PURGE=1 ;;
+    --yes) ASSUME_YES=1 ;;
+    --json) JSON=1 ;;
+    --errors) ERRORS_ONLY=1 ;;
+    -f|--follow) FOLLOW=1 ;;
+    --component-filter) shift; COMPONENT_FILTER="$1" ;;
+    --tail) shift; TAIL="$1" ;;
+    -c) shift; SHELL_CMD="$1" ;;
+    --keep) KEEP=1 ;;
+    --seed) shift; SEED="$1" ;;
+    --save) shift; SEED_SAVE="$1" ;;
+    --rm) shift; SEED_RM="$1" ;;
+    --list) SEED_LIST=1 ;;
+    --write) : ;;   # compose is materialised on every command already
+    --)
+      shift
+      EXTRA_ARGS+=("$@"); break ;;
+    -*) usage ;;
+    *) if [ -z "$VERB" ]; then VERB="$1"; else CLI_STATUS_NAME="$1"; fi ;;
+  esac
+  shift
+done
+
+case "${VERB:-}" in
+  up)      cmd_up ;;
+  down)    cmd_down ;;
+  restart) cmd_restart ;;
+  logs)    cmd_logs ;;
+  shell)   cmd_shell ;;
+  url)     cmd_url ;;
+  status)  cmd_status ;;
+  config)  cmd_config ;;
+  test)    cmd_test "${EXTRA_ARGS[@]}" ;;
+  seed)    cmd_seed ;;
+  "")      usage 2 ;;
+  *)       warn "unknown verb: ${VERB}"; usage 2 ;;
+esac
