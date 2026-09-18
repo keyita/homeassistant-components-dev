@@ -277,6 +277,18 @@ resolve() {
   [ -n "$CFG_FILE" ] && cfg_dir="$(dirname "$CFG_FILE")"
 
   if [ "${#CLI_COMPONENTS[@]}" -gt 0 ]; then
+    # Absolutize before use: a relative --component lands verbatim in
+    # docker-compose.yml, where compose resolves it against
+    # --project-directory (the state dir), not the caller's PWD. The component
+    # mount then silently becomes an empty, docker-created directory and HA
+    # finds no manifest. Same treatment as the hadev.yaml branch below.
+    local i abs
+    for i in "${!CLI_COMPONENTS[@]}"; do
+      abs="$(cd "${CLI_COMPONENTS[$i]}" 2>/dev/null && pwd)"
+      # Unresolvable paths stay as-is: the [ -d ] check below dies with a
+      # sensible message.
+      if [ -n "$abs" ]; then CLI_COMPONENTS[i]="$abs"; fi
+    done
     COMPONENT_ROOTS=("${CLI_COMPONENTS[@]}")
   elif [ -n "$cfg_dir" ] && cfg_list components | grep -q .; then
     while IFS= read -r c; do
