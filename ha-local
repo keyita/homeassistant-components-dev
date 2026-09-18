@@ -157,15 +157,12 @@ component_root_from() {
   done
 }
 
-# Read a flat JSON scalar. Values may be quoted strings *or* bare numbers, and
-# meta.json stores the port as a number: a strings-only reader returned empty
-# for it, so the port looked unset and was reallocated on every run — which
-# changed the compose, which recreated the container.
+# Read a flat JSON scalar via jq: quoted strings, bare numbers and key
+# reordering all parse the same, where the sed reader it replaced matched
+# formatting, not structure. Missing key or unparseable file → empty output,
+# the "unset" signal every caller checks.
 json_field() {
-  sed -n \
-    -e "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" \
-    -e "s/.*\"$2\"[[:space:]]*:[[:space:]]*\([^,}[:space:]]*\).*/\1/p" \
-    "$1" | head -1
+  jq -r --arg k "$2" '.[$k] // empty' "$1" 2>/dev/null | head -1
 }
 
 component_import_name() {
@@ -644,7 +641,7 @@ seed_apply() {
     return 0
   fi
 
-  seed_ver="$(sed -n 's/.*"ha_version":[[:space:]]*"\([^"]*\)".*/\1/p' "${src}/seed.json" 2>/dev/null | head -1)"
+  seed_ver="$(json_field "${src}/seed.json" ha_version)"
   if [ -n "$seed_ver" ] && [ "$seed_ver" != "$HA_VERSION" ]; then
     warn "seed was made on HA ${seed_ver}; booting ${HA_VERSION} — .storage migrates forward, not back"
   fi
@@ -663,8 +660,8 @@ cmd_seed() {
       [ -d "$d" ] || continue
       n=$((n + 1))
       printf '%s\t%s\t%s\n' "$(basename "$d")" \
-        "$(sed -n 's/.*"created":[[:space:]]*"\([^"]*\)".*/\1/p' "${d}seed.json" 2>/dev/null | head -1)" \
-        "$(sed -n 's/.*"ha_version":[[:space:]]*"\([^"]*\)".*/\1/p' "${d}seed.json" 2>/dev/null | head -1)"
+        "$(json_field "${d}seed.json" created)" \
+        "$(json_field "${d}seed.json" ha_version)"
     done
     [ "$n" -gt 0 ] || info "no seeds yet — 'ha-local seed --save NAME' on an onboarded instance"
     return 0
