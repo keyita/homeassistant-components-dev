@@ -172,6 +172,31 @@ Copy `hadev.yaml.example` to start. The natural home for the multi-component cas
 is `~/Projects/<your_wonderful_custom_components_parent_folder>/hadev.yaml` — the parent of every
 checkout, so the file belongs to the workspace rather than to any one repo.
 
+### Per-repo manifest
+
+`hadev.yaml` describes the *workspace*; a component repo describes *itself* with
+an optional `ha-local.manifest.json` at its root:
+
+```json
+{
+  "mounts": [
+    "custom_components/giromilano:/config/custom_components/giromilano",
+    "blueprints/automation/giromilano:/config/blueprints/automation/giromilano"
+  ]
+}
+```
+
+Entries are `src:dst` — `src` repo-relative, `dst` under `/config` (never
+`/config` itself). Where the file exists it is **authoritative**: exactly those
+mounts, in that order, nothing guessed. Where it is absent, the convention
+(`custom_components/<domain>` plus `www/community/*` and
+`blueprints/automation/*` enumeration) applies. A present-but-broken manifest —
+unparseable, `mounts` missing or empty, absolute `src`, `dst` outside `/config` —
+is a pre-flight failure (exit 4), never a silent fall-back to guessing.
+
+Read-only and SELinux suffixes are appended by the harness; never spell them
+in the manifest.
+
 ### HA version resolution
 
 `--ha-version` → `hadev.yaml: ha_version` → `$HA_VERSION` → a sibling
@@ -230,10 +255,11 @@ would not be importable at all. For each component root `R` and domain `D`:
 | `R/blueprints/automation/X` | `/config/blueprints/automation/X` |
 
 `www/community/*` and `blueprints/automation/*` are **enumerated**, not derived
-from the domain: my-other-component ships `www/community/my-other-component-card`, not
-`.../my-other-component`. Any missing mount source is a pre-flight failure — otherwise
-Docker silently creates it as an empty root-owned directory and HA loads an empty
-component.
+from the domain: a card can ship under a name that differs from its domain.
+Any missing mount source is a pre-flight failure — otherwise Docker silently
+creates it as an empty root-owned directory and HA loads an empty component.
+A repo's `ha-local.manifest.json` (above) replaces this table with an explicit
+list.
 
 **The container runs the production startup path** — no `command:` is passed.
 The image's `/init` runs s6 unless given arguments, so omitting them gives a
@@ -276,6 +302,7 @@ visible rather than silent.
 | `production HA version unknown` | no `ha-config/.work/prod-version`; run `ha-config/bin/ha-pull` or set `ha_version:` |
 | component missing from HA | check `ha-local logs --errors` for `Setup failed for custom_components.` |
 | `manifest domain 'x' != directory 'y'` | HA imports `custom_components.<dirname>`; they must match |
+| `ha-local.manifest.json: mounts missing/empty/not an array` (or `src must be repo-relative` / `dst must be under /config`) | broken per-repo manifest; fix the file — it never falls back to guessing |
 | port already in use | `ha-local status`, then `--port` or `--name` |
 | `--fresh`/`--purge` errors on permissions | config dir owned by root; re-run — `ha-local` prunes it container-side |
 | edits not taking effect | `ha-local restart`; if mounts changed, use `up` (restart warns you) |

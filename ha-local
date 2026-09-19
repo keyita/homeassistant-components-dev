@@ -80,6 +80,10 @@ Global options (before the verb):
   --state-dir DIR    override the state root
   -V                 print tool identity and exit
 
+A ha-local.manifest.json in a component repo root lists its mounts
+explicitly ("src:dst", src repo-relative, dst under /config) and
+replaces the convention-based guessing for that repo.
+
 Exit codes: 0 ok, 2 usage, 3 readiness timeout, 4 pre-flight failure,
             5 pytest failed.
 EOF
@@ -179,6 +183,38 @@ component_import_name() {
   printf '%s\n' "${hits[0]}"
 }
 
+# A per-repo ha-local.manifest.json is the authoritative mount list: where it
+# exists, exactly its entries are mounted and nothing is guessed (no www/
+# blueprints enumeration). Where it is absent, the convention below applies.
+# A file that is present but wrong dies — falling back to guessing on a broken
+# manifest would silently reintroduce the mounts this file exists to prevent.
+#
+# Entries are "src:dst"; src repo-relative (absolutized by emit_compose), dst
+# under /config. Read-only/SELinux suffixes are appended by the harness, never
+# spelled here.
+
+# Print nothing for repos without the manifest (the convention path); print
+# the mounts[] entries one per line for repos with it, validating shape.
+manifest_mounts() {
+  local root="$1" file="${1}/ha-local.manifest.json"
+  [ -f "$file" ] || return 0
+  local entries
+  entries="$(jq -r '
+    if .mounts | type != "array" then error("mounts is not an array")
+    elif (.mounts | length) == 0 then error("mounts is empty")
+    else .mounts[] end' "$file" 2>/dev/null)" \
+    || die "${file}: unparseable, or mounts missing/empty/not an array" 4
+  local e src dst
+  while IFS= read -r e; do
+    [ -n "$e" ] || continue
+    src="${e%%:*}"; dst="${e#*:}"
+    case "$src" in /*) die "${file}: src must be repo-relative, got '${src}'" 4 ;; esac
+    case "$dst" in /config/*) ;; *) die "${file}: dst must be under /config, got '${dst}'" 4 ;; esac
+    [ "$dst" != "/config/" ] || die "${file}: dst cannot be /config itself" 4
+    printf '%s\n' "$e"
+  done <<< "$entries"
+}
+
 # --- state -------------------------------------------------------------------
 slug() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:alnum:]-' '-' | sed -e 's/^-*//' -e 's/-*$//'; }
 
@@ -261,7 +297,7 @@ resolve() {
   # inside `up`, and these lists are appended to per component. Without the
   # reset the second pass doubled the domain list and produced a *second*
   # instance called "giromilano-giromilano" instead of reusing the first.
-  COMPONENT_ROOTS=(); DOMAINS=(); IMPORT_NAMES=()
+  COMPONENT_ROOTS=(); DOMAINS=(); IMPORT_NAMES=(); MANIFEST_MOUNTS=()
   if [ -z "$CFG_FILE" ]; then
     local d="$PWD"
     while :; do
@@ -319,6 +355,10 @@ resolve() {
     local dom; dom="$(json_field "${r}/custom_components/${name}/manifest.json" domain)"
     [ -n "$dom" ] || die "${r}/custom_components/${name}/manifest.json has no domain" 4
     [ "$dom" = "$name" ] || die "manifest domain '${dom}' != directory '${name}' in ${r}; HA requires they match" 4
+    # Validate a per-repo ha-local.manifest.json here, before any state
+    # mutation: a broken one must fail pre-flight, not mid-boot.
+    local mnts; mnts="$(manifest_mounts "$r")"
+    MANIFEST_MOUNTS+=("$mnts")
     IMPORT_NAMES+=("$name"); DOMAINS+=("$dom")
   done
 
@@ -394,6 +434,16 @@ emit_compose() {
     local i
     for i in "${!COMPONENT_ROOTS[@]}"; do
       local root="${COMPONENT_ROOTS[$i]}" imp="${IMPORT_NAMES[$i]}"
+      if [ -n "${MANIFEST_MOUNTS[$i]}" ]; then
+        # Authoritative: exactly the repo's declared mounts, in file order,
+        # nothing enumerated.
+        local e
+        while IFS= read -r e; do
+          [ -n "$e" ] || continue
+          printf '      - "%s/%s%s%s"\n' "$root" "$e" "$ro" "$SELINUX_SUFFIX"
+        done <<< "${MANIFEST_MOUNTS[$i]}"
+        continue
+      fi
       printf '      - "%s/custom_components/%s:/config/custom_components/%s%s%s"\n' \
         "$root" "$imp" "$imp" "$ro" "$SELINUX_SUFFIX"
       # Enumerated, not templated from the domain: my-other-component ships
