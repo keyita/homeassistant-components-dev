@@ -1,0 +1,31 @@
+id: acds.steering.git-hygiene
+kind: steering
+version: 1.1.0
+owner: acds
+title: Git Hygiene
+description: 'Always-on version-control governance; triggers on every git write (commit,
+  branch, tag); keywords: git, commit, message, subject, imperative, scope, atomic,
+  branch, tag, merge, history, template.'
+license: Apache-2.0
+lifecycle: draft
+scope: project
+inclusion: always
+sources:
+- ref: git(1) documentation — git-commit(1) discussing message conventions (imperative
+    subject, body separated by blank line)
+  retrievedAt: 2026-09-16
+  took: the message-shape rule (subject ≤ ~50 chars, imperative mood, body wrapped
+    at 72) as documented convention, not invention
+- ref: this catalog's own history (2026-08..2026-09) — typed subjects feat/fix/docs/chore
+    with scoped areas
+  retrievedAt: 2026-09-16
+  took: the typed-subject + scope convention actually practiced in the consuming repos,
+    so the template matches house style rather than importing an alien convention
+- ref: this catalog's own history (2026-09) — merged-but-undeleted branches feat/triage-workflow-edges
+    and proposal/socratic-grill-pairing (0 commits ahead of main after merge; 3ab5677
+    already an ancestor of main)
+  retrievedAt: 2026-09-29
+  took: the post-merge branch-lifecycle rule as derived from this catalog's own incident
+    — interaction-driven landing left branch labels surviving their merges — not imported
+    from an external convention
+contentFile: git-hygiene.md

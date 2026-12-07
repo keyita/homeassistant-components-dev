@@ -1,16 +1,3 @@
----
-id: acds.steering.adr
-kind: steering
-version: 1.0.1
-owner: acds-core
-title: Architecture Decision Records
-description: "Invoke when a decision is architectural (irreversible or cross-cutting) and needs recording; keywords: ADR, decision, trade-off, why, alternatives."
-license: Apache-2.0
-lifecycle: stable
-scope: project
-inclusion: manual
----
-
 # Architecture Decision Records
 
 Decisions that shape the system beyond a single change — technology choices,

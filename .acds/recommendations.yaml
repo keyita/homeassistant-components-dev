@@ -7,13 +7,23 @@ recommendations:
   skill: acds.skill.querying-context7-docs
   source:
     catalog: acds
-    ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+    ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
+- class: graph/repo-map
+  hook: acds.hook.graphify-index
+  init: uv tool install graphifyy
+  knowledge: acds.knowledge.graphify-config
+  reason: main semantic code graph — narrows search space before symbol queries (code-navigation
+    layer 1); CLI/hook-only, no MCP
+  source:
+    catalog: acds
+    ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
+  tool: graphify
 - class: compression
   init: verify `rtk gain` works — binary install is environment-specific (human-managed);
     the packet adopt is governance only
   reason: token-optimized CLI proxy; rewrites heavy dev commands server-side
   source:
     catalog: acds
-    ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+    ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
   steering: acds.steering.rtk-usage
   tool: rtk

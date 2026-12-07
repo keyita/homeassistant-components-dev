@@ -3,14 +3,41 @@ lock:
   generated_by: acds-engine@0.1.0.post1.dev208+g4f850d48c
   resolver_version: 0.1.0.post1.dev208+g4f850d48c
   version: 1
+mandates:
+  acds.steering.documentation-discipline:
+    catalog: acds
+    include: steering.required
+    kind: steering
+  acds.steering.repo-carried-state:
+    catalog: acds
+    include: steering.required
+    kind: steering
 manifest:
-  sha256: b4f04f0dc65c667ae3f7e9e52a216a1664fa0075d9a39bfe975b5bd5794a899f
+  sha256: acaaebcf1a1cea38e7ed6da659a936252f9f990ce9b68394afd29cd15518ed00
   source: acds.yaml
+mcp:
+  accept: []
+  candidates:
+  - context7
+  - figma-devmode
+  - figma-framelink
+  - gitlab-ultimate
+  - grafana
+  - kirograph
+  - penpot
+  - playwright
+  - prometheus
+  - serena
+  - sonarqube
+  decline: []
+  effective: []
+  mode: inherit
+  referenced: []
 projections:
   claude-cli:
     acds:
       files:
-      - artifactSha256: sha256:be6f9f0d73686aa1ead6adb371c18489f4209359a74e7aca78e3f83c9af1c212
+      - artifactSha256: sha256:5ea8eabd1ffa9e3f0cd809f00835f9f20a35775674e15f2ac96d6ae2859dc6b8
         path: .claude/acds-metadata.json
       - artifactSha256: sha256:292e0959c6ae0e62539277890d4e702c6ef9483bd62a168408570a7f8cebd948
         path: .claude/settings.json
@@ -20,17 +47,33 @@ projections:
       files:
       - artifactSha256: sha256:952836f65e7c18c6b84cb235961e8f999598055c93db5af7e838e241b4ed8d36
         path: .claude/rules/clean-code.md
+    steering.communication:
+      files:
+      - artifactSha256: sha256:ec94be9faa317100e171b13ade531017e695eefb8c871776e1a93a8deef459a1
+        path: .claude/rules/communication.md
     steering.docs-at-commit:
       files:
       - artifactSha256: sha256:ff9c601636bd2ae8c7a300b5adc35ad19716eb6826e1556132e4c760a5b43359
         path: .claude/rules/docs-at-commit.md
+    steering.documentation-discipline:
+      files:
+      - artifactSha256: sha256:6f4d9fd9896e91aec6d401593eb34ed2a144a16888fd7a747a6f5d59e13d6187
+        path: .claude/rules/documentation-discipline.md
     steering.git-hygiene:
       files:
-      - artifactSha256: sha256:82b7cb800cd6e9d9908e54955c7257737c4d19b20b5d1dba4e8b4853b1311cda
+      - artifactSha256: sha256:f245d1ea39af4377c5719f868632cf6d5dbfe5cc4d45a1dbfd9d3de5472927db
         path: .claude/rules/git-hygiene.md
+    steering.question-table:
+      files:
+      - artifactSha256: sha256:2f940f67843bd94645a95ff8e9b77b3fe76f91f52c438fbde703a71a720e0fae
+        path: .claude/rules/question-table.md
+    steering.repo-carried-state:
+      files:
+      - artifactSha256: sha256:af349e5dc110c2c1155eb7042a0c8a6bfab14adfe720fffeb104742b58e23bd7
+        path: .claude/rules/repo-carried-state.md
     steering.rtk-usage:
       files:
-      - artifactSha256: sha256:65230a864975f222c5db6bafc98473787a335ec9430b87485b30c6e606a23a03
+      - artifactSha256: sha256:eb171174e0e16c917dc9cb15e37f2d5cc0bf54d9987669f4f788fa3b26840cad
         path: .claude/rules/rtk-usage.md
 recommendations:
   declined:
@@ -40,60 +83,109 @@ recommendations:
   - catalog: acds
     class: docs lookup
     id: context7
-    ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+    ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
+  - catalog: acds
+    class: graph/repo-map
+    id: graphify
+    ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
   - catalog: acds
     class: compression
     id: rtk
-    ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+    ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
   mode: inherit
   path: .acds/recommendations.yaml
-  sha256: sha256:83bee0f9112714dd47b2bc6c2218a633a0b701d2aa06843fe21eb6f286b9165c
+  sha256: sha256:f5e4ee1f711201486d32682bb12b8383ee5bec3ce027586c875c269ff11f3eb0
 resolved:
   acds.steering.adr:
     catalog:
       id: acds
-      ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+      ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
       repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
-    origin: acds@steering/adr.md
-    resolvedSha256: sha256:3ec5afd9de95f7f5eec451478577665040599c6f764507c721cfc6b833ac2196
-    sourceSha256: sha256:3ec5afd9de95f7f5eec451478577665040599c6f764507c721cfc6b833ac2196
-    version: 1.0.1
+      upstream: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/adr
+    resolvedSha256: sha256:ab2d3ab8df14318c6276651c33855f60004b7fb613150a6bdc0e4cf3cbd3569d
+    sourceSha256: sha256:ab2d3ab8df14318c6276651c33855f60004b7fb613150a6bdc0e4cf3cbd3569d
+    version: 1.0.2
   acds.steering.clean-code:
     catalog:
       id: acds
-      ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+      ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
       repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
-    origin: acds@steering/clean-code.md
-    resolvedSha256: sha256:397f018a5b5e09784bf6bd628cc0faf0f7a2c7d41bdd08036c3fb1bb05445d76
-    sourceSha256: sha256:397f018a5b5e09784bf6bd628cc0faf0f7a2c7d41bdd08036c3fb1bb05445d76
-    version: 1.0.1
+      upstream: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/clean-code
+    resolvedSha256: sha256:4f89d5accf36ccf12194ec9366a897206b64a4d156c6a5cf35d6bfd6bd5a42e4
+    sourceSha256: sha256:4f89d5accf36ccf12194ec9366a897206b64a4d156c6a5cf35d6bfd6bd5a42e4
+    version: 1.0.2
+  acds.steering.communication:
+    catalog:
+      id: acds
+      ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
+      repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+      upstream: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/communication
+    resolvedSha256: sha256:27457b7f4d1b87435bab9036a61c34297c466cbd81820cc460f68311945244d7
+    sourceSha256: sha256:27457b7f4d1b87435bab9036a61c34297c466cbd81820cc460f68311945244d7
+    version: 1.0.0
   acds.steering.docs-at-commit:
     catalog:
       id: acds
-      ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+      ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
       repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
-    origin: acds@steering/docs-at-commit.md
-    resolvedSha256: sha256:6b05695036d76e6fab14833093a286a98ccb800b5d802e10dba6c71d100fab76
-    sourceSha256: sha256:6b05695036d76e6fab14833093a286a98ccb800b5d802e10dba6c71d100fab76
+      upstream: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/docs-at-commit
+    resolvedSha256: sha256:2396963661d615b8e692fa305d4f76c18ebd0eefd63c5836d1c219a8a9f2d4f5
+    sourceSha256: sha256:2396963661d615b8e692fa305d4f76c18ebd0eefd63c5836d1c219a8a9f2d4f5
+    version: 1.0.0
+  acds.steering.documentation-discipline:
+    catalog:
+      id: acds
+      ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
+      repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+      upstream: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/documentation-discipline
+    resolvedSha256: sha256:037a2d5c0d099282060eef25f647b7b1476f609e0f5250f360dec6a2735baae0
+    sourceSha256: sha256:037a2d5c0d099282060eef25f647b7b1476f609e0f5250f360dec6a2735baae0
     version: 1.0.0
   acds.steering.git-hygiene:
     catalog:
       id: acds
-      ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+      ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
       repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
-    origin: acds@steering/git-hygiene.md
-    resolvedSha256: sha256:3c3eb8d853c8a6a59bc57a22a8b74074aaad0a3d8a9dc42ebd0d8f0f82961bef
-    sourceSha256: sha256:3c3eb8d853c8a6a59bc57a22a8b74074aaad0a3d8a9dc42ebd0d8f0f82961bef
-    version: 1.0.0
+      upstream: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/git-hygiene
+    resolvedSha256: sha256:51eda1a95249eb9ff1319001fc89d3eb0af71d9e462b0f33479ff210fb3cad60
+    sourceSha256: sha256:51eda1a95249eb9ff1319001fc89d3eb0af71d9e462b0f33479ff210fb3cad60
+    version: 1.1.0
+  acds.steering.question-table:
+    catalog:
+      id: acds
+      ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
+      repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+      upstream: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/question-table
+    resolvedSha256: sha256:7f59287ce92de70fa1921012ed2679973762dbf1cc4996f780d3d278e7ffc8fd
+    sourceSha256: sha256:7f59287ce92de70fa1921012ed2679973762dbf1cc4996f780d3d278e7ffc8fd
+    version: 1.1.0
+  acds.steering.repo-carried-state:
+    catalog:
+      id: acds
+      ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
+      repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+      upstream: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/repo-carried-state
+    resolvedSha256: sha256:c5f99e83d18f2eafc85b7ad3d921dc9495f610279d32b9d357fc4dc566e299a2
+    sourceSha256: sha256:c5f99e83d18f2eafc85b7ad3d921dc9495f610279d32b9d357fc4dc566e299a2
+    version: 1.0.1
   acds.steering.rtk-usage:
     catalog:
       id: acds
-      ref: dcfd98306d1c0e456b07d06ff7e101a16c8442b7
+      ref: 05c1c4099bc14c4866971112bbe16575e3fa470b
       repo: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
-    origin: acds@steering/rtk-usage.md
-    resolvedSha256: sha256:7c6dd22f4adc8a6494d81ef3453e69fed1de20045e894d63e6a938ad03cd7c2d
-    sourceSha256: sha256:7c6dd22f4adc8a6494d81ef3453e69fed1de20045e894d63e6a938ad03cd7c2d
-    version: 1.0.0
+      upstream: https://git.olivotto.net/ai-engineering/acds-catalogs/acds-catalog-community
+    origin: acds@steering/rtk-usage
+    resolvedSha256: sha256:d61996784b39478c4d8a1db16dc357c505993d2e409c55e6227558dd0f751f47
+    sourceSha256: sha256:d61996784b39478c4d8a1db16dc357c505993d2e409c55e6227558dd0f751f47
+    version: 1.2.0
 runtimes:
 - claude-cli
 sessionHooks: []

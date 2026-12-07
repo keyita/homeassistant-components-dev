@@ -1,16 +1,3 @@
----
-id: acds.steering.clean-code
-kind: steering
-version: 1.0.1
-owner: acds-core
-title: Clean Code
-description: "Always-on code quality governance; triggers on every code change; keywords: readability, naming, dead code, duplication."
-license: Apache-2.0
-lifecycle: stable
-scope: project
-inclusion: always
----
-
 # Clean Code
 
 Code is read far more often than it is written. Every change MUST keep the

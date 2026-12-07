@@ -1,20 +1,3 @@
----
-id: acds.steering.docs-at-commit
-kind: steering
-version: 1.0.0
-owner: acds
-title: Docs at Commit
-description: "Always-on documentation governance: a change touching documented behaviour updates the affected docs in the same commit, scoped to the diff and batched at the commit boundary; the guided regime's substitute for a planning-stage docs step; triggers on every commit; keywords: docs, documentation, commit, README, changelog, atomic, doc-sync, scope."
-license: Apache-2.0
-lifecycle: draft
-scope: project
-inclusion: always
-sources:
-  - ref: "owner design session 2026-09-15/16 (tiered-delivery model)"
-    retrievedAt: 2026-09-16
-    took: the docs-update-at-the-commit-boundary rule — batch the documentation cost into one scoped pass instead of scattering it through the session, so docs and code stay atomic
----
-
 # Docs at Commit
 
 **When:** before every commit. In the guided regime

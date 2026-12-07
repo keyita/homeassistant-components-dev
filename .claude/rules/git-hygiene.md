@@ -62,6 +62,12 @@ Every commit message follows this template:
   `fix/<short-name>`, `docs/<short-name>`.
   The prefix matches the commit type vocabulary.
 - Tags mark release boundaries only (semver), never individual changes.
+- A branch whose tip is merged into the default branch is deleted as part
+  of landing the merge — local and, where it existed, on the remote — not
+  left for a later cleanup pass. Deleting a merged branch is safe by
+  construction: `git branch -d` refuses anything unmerged, so prefer it
+  over `-D` and let an unmerged tip stop the deletion. Each session leaves
+  the repo at the default branch plus nothing.
 
 ## Fail safe
 
@@ -75,4 +81,5 @@ warned.
 Committing multiple logical changes as one; subject in past tense or third
 person; a body that paraphrases the diff instead of explaining why; orphaned
 `fixup`-style commits in a shared branch; tagging a moving target; pushing
-generated files or secrets.
+generated files or secrets; merged branches left behind after their work
+landed.

@@ -3,24 +3,43 @@
   "consumed": [
     {
       "id": "acds.steering.adr",
-      "version": "1.0.1"
+      "version": "1.0.2"
     },
     {
       "id": "acds.steering.clean-code",
-      "version": "1.0.1"
+      "version": "1.0.2"
+    },
+    {
+      "id": "acds.steering.communication",
+      "version": "1.0.0"
     },
     {
       "id": "acds.steering.docs-at-commit",
       "version": "1.0.0"
     },
     {
-      "id": "acds.steering.git-hygiene",
+      "id": "acds.steering.documentation-discipline",
       "version": "1.0.0"
     },
     {
+      "id": "acds.steering.git-hygiene",
+      "version": "1.1.0"
+    },
+    {
+      "id": "acds.steering.question-table",
+      "version": "1.1.0"
+    },
+    {
+      "id": "acds.steering.repo-carried-state",
+      "version": "1.0.1"
+    },
+    {
       "id": "acds.steering.rtk-usage",
-      "version": "1.0.0"
+      "version": "1.2.0"
     }
+  ],
+  "divergences": [
+    "sessionOpen/sessionClose hook stdout is dropped from context on Claude Code >=2.1.246 (headless and interactive; plain stdout, JSON additionalContext, and both matcher forms probed \u2014 found live 2026-08-30, engine/src/acds/install.py:351-356); session content rides the compaction-surviving CLAUDE.md channels, so the \"\" matcher (startup only) is recorded as-is in eventMatchers"
   ],
   "eventCoverage": [
     "PostToolUse",
@@ -30,6 +49,10 @@
     "Stop",
     "UserPromptSubmit"
   ],
+  "eventMatchers": {
+    "SessionEnd": "",
+    "SessionStart": ""
+  },
   "generatedAt": "2026-09-18T23:10:11+00:00",
   "generatedBy": "claude-cli@1.0.0",
   "hookScopeUnion": false,

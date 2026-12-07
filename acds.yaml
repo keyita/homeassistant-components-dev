@@ -27,6 +27,10 @@ steering:
     - acds.steering.docs-at-commit
     - acds.steering.git-hygiene
     - acds.steering.rtk-usage
+    - acds.steering.documentation-discipline
+    - acds.steering.repo-carried-state
+    - acds.steering.communication
+    - acds.steering.question-table
 
 # Recommendations decisions (RFC-004 §recommendations / RFC-016): mode inherit
 # projects every consumed-catalog menu entry minus these declines. rtk's
