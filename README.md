@@ -58,9 +58,10 @@ ha-local url            # http://localhost:8123
 ```
 
 Open the URL, onboard HA, add the integration through the UI. **That step is
-manual and stays manual** — these components are config-flow based, and
-giromilano additionally wants a browser-harvested session cookie. No harness
-removes it; you do it once.
+manual and stays manual** — these components are config-flow based, and no
+harness removes it; you do it once. giromilano talks to its API anonymously;
+only if the anti-bot edge blocks anonymous requests does its setup wizard
+offer a browser-harvested cookie as a fallback.
 
 Once is enough, though. Snapshot the account you just made and every later
 instance skips onboarding entirely:
@@ -201,6 +202,8 @@ in the manifest.
 
 `--ha-version` → `hadev.yaml: ha_version` → `$HA_VERSION` → a sibling
 `ha-config/.work/prod-version` (written by `ha-config/bin/ha-pull`) → **fail**.
+External users have no `ha-config`; for them `ha_version:` in `hadev.yaml`
+(or `--ha-version`) is the way to pin.
 
 There is deliberately no `stable` fallback, unlike `ha-config/bin/_common.sh`.
 A silent fallback to `stable` means quietly testing a different HA than prod —

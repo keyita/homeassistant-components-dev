@@ -447,7 +447,7 @@ emit_compose() {
       printf '      - "%s/custom_components/%s:/config/custom_components/%s%s%s"\n' \
         "$root" "$imp" "$imp" "$ro" "$SELINUX_SUFFIX"
       # Enumerated, not templated from the domain: my-other-component ships
-      # www/community/my-other-component-card, not www/community/my-other-component.
+      # www/community/my-card, not www/community/my-other-component.
       local x
       for x in "$root"/www/community/*/; do
         [ -d "$x" ] || continue
