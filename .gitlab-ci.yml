@@ -1,0 +1,59 @@
+# ha-local — GitLab CI
+# GitHub gets ONLY main, pushed by the github-sync job below. Main protection
+# is a GitLab server-side setting.
+
+stages:
+  - validate
+  - sync
+
+default:
+  interruptible: true
+
+shellcheck:
+  stage: validate
+  # The repo's history standard: both scripts must lint clean.
+  image: koalaman/shellcheck-alpine:v0.10.0
+  script:
+    - shellcheck ha-local install.sh
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+
+gitleaks:
+  stage: validate
+  # Secret scanning gate: fails the MR pipeline when gitleaks finds a secret
+  # in the commits new to this MR (origin/main..HEAD). --redact masks every
+  # value in the job log and report. Full-repository history is scanned
+  # separately, once, outside the pipeline.
+  image:
+    name: ghcr.io/gitleaks/gitleaks:v8.30.1
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: 0
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+  script:
+    - |
+      if git rev-parse --verify origin/main >/dev/null 2>&1; then
+        gitleaks detect --source . --log-opts="origin/main..HEAD" --redact \
+          --report-format json --report-path gitleaks-report.json \
+          --verbose --exit-code 1
+      else
+        gitleaks detect --source . --redact --report-format json \
+          --report-path gitleaks-report.json --verbose --exit-code 1
+      fi
+
+github-sync:
+  stage: sync
+  image: alpine:3.20
+  variables:
+    GIT_DEPTH: 0
+  before_script:
+    - apk add --no-cache git
+  script:
+    - git remote add github "https://keyita:${GITHUB_RELEASE_PAT}@github.com/keyita/${CI_PROJECT_NAME}.git"
+    - git push github "${CI_COMMIT_SHA}:refs/heads/main"
+    # Release tags can be added later following giromilano's github-sync job
+    # (tag push + release-workflow dispatch); this repo has no releases.
+  rules:
+    - if: $CI_COMMIT_BRANCH == "main"
